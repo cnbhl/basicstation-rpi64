@@ -72,4 +72,29 @@ if [[ ! -d platform-${platform} ]]; then
         libloragw/src/loragw_hal.c
 
     rm -f libloragw/src/loragw_hal.c.bak
+
+    # Make the I2C device of the temperature sensor selectable at runtime.
+    # The HAL hardcodes /dev/i2c-1; carrier boards such as the Seeed reComputer
+    # R1000 have the sensor on another bus (issue #39). The environment variable
+    # LGW_I2C_DEVICE overrides the default, an unset or empty variable keeps it.
+    echo "Applying runtime I2C device selection (LGW_I2C_DEVICE)..."
+    sed -i \
+        -e 's|^#include <stdint.h>.*|&\
+#include <stdlib.h>        /* getenv */|' \
+        -e 's|^#define I2C_DEVICE  *"/dev/i2c-1".*|#define I2C_DEVICE_DEFAULT  "/dev/i2c-1"\
+#define I2C_DEVICE          lgw_i2c_device()\
+\
+/* I2C device of the board: environment variable LGW_I2C_DEVICE or the default */\
+static inline const char* lgw_i2c_device (void) {\
+    const char* dev = getenv("LGW_I2C_DEVICE");\
+    return (dev != NULL \&\& dev[0] != 0) ? dev : I2C_DEVICE_DEFAULT;\
+}|' \
+        libloragw/inc/loragw_i2c.h
+    # The HAL's own I2C test program concatenates the macro into a string literal
+    sed -i -e 's|" I2C_DEVICE "|" I2C_DEVICE_DEFAULT "|' libloragw/tst/test_loragw_i2c.c
+
+    if ! grep -q 'getenv("LGW_I2C_DEVICE")' libloragw/inc/loragw_i2c.h; then
+        echo "ERROR: could not apply the LGW_I2C_DEVICE change to loragw_i2c.h" >&2
+        exit 1
+    fi
 fi

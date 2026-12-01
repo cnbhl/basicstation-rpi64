@@ -63,10 +63,21 @@ if [ ! -f "$SCRIPT_DIR/station.conf" ]; then
     exit 1
 fi
 
+# The HAL reads the I2C device of the temperature sensor from LGW_I2C_DEVICE
+# (default /dev/i2c-1). Boards with the sensor on another bus set I2C_DEV in
+# board.conf. An LGW_I2C_DEVICE already in the environment takes precedence.
+if [ -z "${LGW_I2C_DEVICE:-}" ] && [ -f "$SCRIPT_DIR/board.conf" ]; then
+    I2C_DEV="$(sed -n 's/^I2C_DEV=//p' "$SCRIPT_DIR/board.conf" | tail -n 1)"
+    if [ -n "$I2C_DEV" ]; then
+        export LGW_I2C_DEVICE="$I2C_DEV"
+    fi
+fi
+
 echo -e "${GREEN}Starting LoRa Basic Station...${NC}"
 echo "  Variant:    $VARIANT"
 echo "  Config dir: $SCRIPT_DIR"
 echo "  Binary:     $STATION_BIN"
+[ -n "${LGW_I2C_DEVICE:-}" ] && echo "  I2C device: $LGW_I2C_DEVICE"
 echo ""
 
 # Start the station with this directory as home

@@ -11,8 +11,13 @@ This document lists the SX1302/SX1303 LoRaWAN concentrator HATs supported by thi
 | LR1302 | Elecrow | BCM 17 | BCM 18 | BCM 5 |
 | SX1302_WS | Waveshare | BCM 23 | BCM 18 | BCM 22 |
 | SEMTECH | Semtech Reference | BCM 23 | BCM 18 | BCM 22 |
+| R1000** | Seeed reComputer R1000 v1.1 | expander line 2 | expander line 0 | expander line 1 |
+| R1000_V10** | Seeed reComputer R1000 v1.0 | expander line 2 | expander line 0 | expander line 1 |
 
 *\*PG1302 requires **3.3V power jumper** (not 5V) on Pi 4 and Pi 5. See [PG1302 Power Jumper](#pg1302-power-jumper-pi-45) below.*
+
+*\*\*reComputer R1000: lines of the I2C port expander, other SPI and I2C device than the
+default; not yet confirmed on hardware. See [Seeed reComputer R1000](#seeed-recomputer-r1000) below.*
 
 ## Board Selection
 
@@ -26,9 +31,11 @@ Step 1: Select your concentrator board
   3) LR1302     - Elecrow LR1302
   4) SX1302_WS  - Waveshare SX1302 LoRaWAN Gateway HAT
   5) SEMTECH    - Semtech CoreCell Reference Design
-  6) CUSTOM     - Enter custom GPIO pins
+  6) R1000      - Seeed reComputer R1000 v1.1 with WM1302
+  7) R1000_V10  - Seeed reComputer R1000 v1.0 with WM1302
+  8) Manual configuration
 
-Enter board number [1-6]:
+Enter choice [1-8]:
 ```
 
 The selected configuration is saved to `examples/corecell/cups-ttn/board.conf`.
@@ -97,6 +104,31 @@ For the full investigation, see [docs/SX1250_INIT_INVESTIGATION.md](SX1250_INIT_
   - Power Enable: BCM 18 (physical pin 12)
   - SX1261 Reset: BCM 22 (physical pin 15)
   - AD5338R Reset: BCM 13 (optional, for full-duplex)
+
+### Seeed reComputer R1000
+
+Industrial CM4 carrier; a WM1302 (SPI version) goes into its mini-PCIe slot. The
+concentrator is not wired to the 40-pin header, so three things differ from a HAT:
+
+| | R1000 (hardware v1.1) | R1000_V10 (hardware v1.0) | Usual HAT |
+|---|---|---|---|
+| Reset / power lines | PCA9535 port expander `5-0021` | same expander as `3-0021` | header GPIOs |
+| SX1302 reset / power enable / SX1261 reset | expander line 2 / 0 / 1 | line 2 / 0 / 1 | BCM numbers |
+| SPI device | `/dev/spidev1.1` | `/dev/spidev0.1` | `/dev/spidev0.0` |
+| I2C device (temperature sensor) | `/dev/i2c-6` | `/dev/i2c-3` | `/dev/i2c-1` |
+
+- **Status**: Not yet confirmed on hardware by this project (issue #39). The values come
+  from Seeed's device tree overlay ([seeed-linux-dtoverlays](https://github.com/Seeed-Studio/seeed-linux-dtoverlays),
+  `reComputer-R100x`) and Seeed's sx1302_hal patches ([meta-seeed-cm4](https://github.com/Seeed-Studio/meta-seeed-cm4)).
+- **Header GPIO 17 and 18** are the chip selects of SPI1 on this board. The WM1302
+  defaults (reset 17, power 18) must not be used.
+- **Setup**: `./setup-gateway.sh --board R1000` (or pick it in the menu). The SPI and
+  I2C device are taken from the board definition; `--spi-dev` and `--i2c-dev` override them.
+- **Which hardware version?** v1.0 needs the `uart2` or `i2c0` parameter on the
+  `dtoverlay=reComputer-R100x` line in `config.txt`; without a parameter it is v1.1.
+  `ls /dev/spidev*` shows which SPI device exists.
+- **After an update of an existing checkout** the HAL has to be rebuilt once, see
+  [I2C Device of the Temperature Sensor](#i2c-device-of-the-temperature-sensor).
 
 ## GPIO Pin Reference
 
@@ -189,9 +221,34 @@ Check the result without touching any GPIO:
 sudo ./examples/corecell/cups-ttn/reset_lgw.sh detect
 ```
 
-The setup wizard only asks for BCM numbers. For pins on another chip, edit
-`board.conf` after setup. The reComputer R1000 also needs a different SPI device
-(`/dev/spidev1.1` on v1.1) and I2C device than the defaults; see issue #39.
+The manual configuration of the setup wizard accepts all three forms.
+
+### SPI Device
+
+The concentrator is expected at `/dev/spidev0.0`. A board definition can name another
+device (6th field in `board.conf.template`), and `--spi-dev <device>` overrides both.
+The device is written to `station.conf` (`"device"`) and used for the EUI detection.
+
+### I2C Device of the Temperature Sensor
+
+The SX1302 HAL reads the temperature sensor of the concentrator over I2C and has
+`/dev/i2c-1` compiled in. This fork makes it selectable at runtime: the HAL uses the
+environment variable `LGW_I2C_DEVICE` when it is set, otherwise `/dev/i2c-1`.
+
+- A board definition can name the device (7th field in `board.conf.template`),
+  `--i2c-dev <device>` overrides it. Setup stores it as `I2C_DEV` in `board.conf`.
+- The systemd service gets `Environment=LGW_I2C_DEVICE=<device>`; `start-station.sh`
+  reads `I2C_DEV` from `board.conf`; Docker takes the `I2C_DEV` variable.
+- Boards on the default bus need nothing: no variable is set and nothing changes.
+
+The HAL sources are prepared once, when `deps/lgw1302/platform-corecell` is created.
+A checkout that was built before this change needs one rebuild of the HAL to get
+the `LGW_I2C_DEVICE` support:
+
+```bash
+rm -rf deps/lgw1302/platform-corecell build-corecell-std/lib/liblgw1302.a
+make platform=corecell variant=std
+```
 
 ## Adding a New Board
 

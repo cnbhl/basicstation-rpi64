@@ -330,33 +330,50 @@ require_privilege() {
     return 1
 }
 
-# Check if SPI is available
+# Check if the SPI device of the concentrator is available
+# Args: $1 = SPI device (default: $SPI_DEV, then /dev/spidev0.0)
 check_spi_available() {
-    if [[ ! -e /dev/spidev0.0 ]]; then
-        print_error "SPI device not found at /dev/spidev0.0"
-        echo "Please enable SPI using: sudo raspi-config"
-        echo "Navigate to: Interface Options > SPI > Enable"
+    local dev="${1:-${SPI_DEV:-/dev/spidev0.0}}"
+    if [[ ! -e "$dev" ]]; then
+        print_error "SPI device not found at $dev"
+        if [[ "$dev" == "/dev/spidev0.0" ]]; then
+            echo "Please enable SPI using: sudo raspi-config"
+            echo "Navigate to: Interface Options > SPI > Enable"
+        else
+            echo "This device is set by the selected board or by --spi-dev."
+            echo "Available SPI devices: $(ls /dev/spidev* 2>/dev/null | tr '\n' ' ')"
+        fi
         return 1
     fi
     return 0
 }
 
 # Check if I2C is available (required for SX1302/SX1303 temperature sensor)
-# Note: The SX1302 HAL hardcodes "/dev/i2c-1" in loragw_i2c.h
+# Args: $1 = I2C device (default: $I2C_DEV, then /dev/i2c-1)
+# Note: The SX1302 HAL uses "/dev/i2c-1" unless LGW_I2C_DEVICE is set (see deps/lgw1302/prep.sh)
 check_i2c_available() {
-    if [[ -e /dev/i2c-1 ]]; then
+    local dev="${1:-${I2C_DEV:-/dev/i2c-1}}"
+    if [[ -e "$dev" ]]; then
         return 0
+    fi
+
+    print_error "I2C device not found at $dev"
+    echo ""
+
+    if [[ "$dev" != "/dev/i2c-1" ]]; then
+        echo "This device is set by the selected board or by --i2c-dev."
+        echo "Available I2C devices: $(ls /dev/i2c-* 2>/dev/null | tr '\n' ' ')"
+        echo ""
+        return 1
     fi
 
     # Check if I2C exists on other buses (for diagnostic purposes)
     local other_i2c
     other_i2c=$(ls /dev/i2c-* 2>/dev/null | grep -v i2c-1 | head -1)
 
-    print_error "I2C device not found at /dev/i2c-1"
-    echo ""
-
     if [[ -n "$other_i2c" ]]; then
-        print_warning "Note: I2C found at $other_i2c, but the SX1302/SX1303 HAL requires /dev/i2c-1"
+        print_warning "Note: I2C found at $other_i2c, but the SX1302/SX1303 HAL uses /dev/i2c-1 by default"
+        echo "If the temperature sensor of your board is on another bus, pass --i2c-dev <device>."
         echo ""
     fi
 
@@ -512,28 +529,32 @@ check_all_dependencies() {
     # Check optional dependencies (always just warn)
     check_optional_dependencies
 
-    # Check SPI availability
-    if ! check_spi_available; then
-        if [[ "$mode" == "strict" ]]; then
-            result=1
-        fi
-    else
-        log_debug "SPI device available"
-    fi
-
-    # Check I2C availability (required for SX1302/SX1303 temperature sensor)
-    if ! check_i2c_available; then
-        if [[ "$mode" == "strict" ]]; then
-            result=1
-        fi
-    else
-        log_debug "I2C device available"
-    fi
-
     if [[ $result -eq 0 ]]; then
         print_success "All dependencies satisfied"
     fi
 
     echo ""
+    return $result
+}
+
+# Check the SPI and I2C devices of the selected board.
+# Runs after board selection, because the devices depend on the board
+# (SPI_DEV and I2C_DEV are set by step_select_board).
+# Returns: 0 if both devices exist, 1 otherwise
+check_board_devices() {
+    local result=0
+
+    if ! check_spi_available; then
+        result=1
+    else
+        log_debug "SPI device available: ${SPI_DEV:-/dev/spidev0.0}"
+    fi
+
+    if ! check_i2c_available; then
+        result=1
+    else
+        log_debug "I2C device available: ${I2C_DEV:-/dev/i2c-1}"
+    fi
+
     return $result
 }

@@ -150,6 +150,8 @@ test_validate_board_type_valid() {
     validate_board_type "LR1302" || result=false
     validate_board_type "SX1302_WS" || result=false
     validate_board_type "SEMTECH" || result=false
+    validate_board_type "R1000" || result=false
+    validate_board_type "R1000_V10" || result=false
 
     $result
 }
@@ -222,6 +224,146 @@ test_get_board_config() {
 
     $result
 }
+
+test_get_board_config_devices() {
+    local result=true
+
+    # Boards without device fields: empty = default devices
+    BOARD_SPI_DEV="stale"
+    BOARD_I2C_DEV="stale"
+    if get_board_config "WM1302"; then
+        [[ -z "$BOARD_SPI_DEV" ]] || result=false
+        [[ -z "$BOARD_I2C_DEV" ]] || result=false
+    else
+        result=false
+    fi
+
+    # Seeed reComputer R1000 v1.1: pins on the port expander, SPI1, I2C bus 6
+    if get_board_config "R1000"; then
+        [[ "$SX1302_RESET_BCM" == "*-0021/2" ]] || result=false
+        [[ "$SX1302_POWER_EN_BCM" == "*-0021/0" ]] || result=false
+        [[ "$SX1261_RESET_BCM" == "*-0021/1" ]] || result=false
+        [[ "$BOARD_SPI_DEV" == "/dev/spidev1.1" ]] || result=false
+        [[ "$BOARD_I2C_DEV" == "/dev/i2c-6" ]] || result=false
+    else
+        result=false
+    fi
+
+    # Hardware v1.0: same pins, SPI0 and I2C bus 3
+    if get_board_config "R1000_V10"; then
+        [[ "$SX1302_RESET_BCM" == "*-0021/2" ]] || result=false
+        [[ "$BOARD_SPI_DEV" == "/dev/spidev0.1" ]] || result=false
+        [[ "$BOARD_I2C_DEV" == "/dev/i2c-3" ]] || result=false
+    else
+        result=false
+    fi
+
+    $result
+}
+
+test_validate_pin_spec() {
+    local result=true
+
+    validate_pin_spec "0" || result=false
+    validate_pin_spec "27" || result=false
+    validate_pin_spec "none" || result=false
+    validate_pin_spec "5-0021/2" || result=false
+    validate_pin_spec "*-0021/15" || result=false
+
+    validate_pin_spec "28" && result=false
+    validate_pin_spec "" && result=false
+    validate_pin_spec "GPIO17" && result=false
+    validate_pin_spec "5-0021/" && result=false
+    validate_pin_spec "5-0021/x" && result=false
+    validate_pin_spec "/2" && result=false
+    # A colon would break the colon-separated board template
+    validate_pin_spec "a:b/2" && result=false
+
+    $result
+}
+
+test_validate_device_path() {
+    local result=true
+
+    validate_device_path "/dev/spidev0.0" || result=false
+    validate_device_path "/dev/spidev1.1" || result=false
+    validate_device_path "/dev/i2c-6" || result=false
+
+    validate_device_path "" && result=false
+    validate_device_path "spidev0.0" && result=false
+    validate_device_path "/tmp/x" && result=false
+    validate_device_path "/dev/i2c 1" && result=false
+
+    $result
+}
+
+test_station_conf_template_spi_device() {
+    # The SPI device of the board ends up in station.conf, no placeholder is left
+    local result=true
+    local out="$TEST_TEMP/station.conf"
+
+    process_template "$SCRIPT_DIR/examples/corecell/cups-ttn/station.conf.template" "$out" \
+        "GATEWAY_EUI=AABBCCDDEEFF0011" \
+        "INSTALL_DIR=/opt/station" \
+        "LOG_FILE=/var/log/station.log" \
+        "GPS_DEVICE=\"\"" \
+        "PPS_SOURCE=\"fuzzy\"" \
+        "ANTENNA_GAIN=0" \
+        "SPI_DEV=/dev/spidev1.1" || result=false
+
+    grep -q '"device": "/dev/spidev1.1",' "$out" || result=false
+    grep -q '{{' "$out" && result=false
+
+    $result
+}
+
+# Runs in a subshell: lib/setup.sh defines functions of its own (print_summary
+# among them) that must not replace those of this test script.
+test_board_conf_devices_end_to_end() (
+    # Board template -> board.conf -> reset_lgw.sh on a fake reComputer R1000
+    local result=true out
+    local d="$TEST_TEMP/board_conf_e2e"
+    mkdir -p "$d/sys"
+    # shellcheck source=/dev/null
+    source "$SCRIPT_DIR/lib/setup.sh"
+
+    BOARD_CONF="$d/board.conf"
+    CLI_SPI_DEV=""
+    CLI_I2C_DEV=""
+
+    BOARD_TYPE="R1000"
+    get_board_config "$BOARD_TYPE" || result=false
+    resolve_board_devices
+    [[ "$SPI_DEV" == "/dev/spidev1.1" ]] || result=false
+    [[ "$I2C_DEV" == "/dev/i2c-6" ]] || result=false
+    write_board_conf "$SX1261_RESET_BCM"
+    grep -qx 'SPI_DEV=/dev/spidev1.1' "$BOARD_CONF" || result=false
+    grep -qx 'I2C_DEV=/dev/i2c-6' "$BOARD_CONF" || result=false
+
+    make_r1000_sysfs "$d/sys" "5-0021"
+    out=$(run_reset_lgw "$d" detect) || result=false
+    [[ "$out" == *"Loaded board configuration: R1000"* ]] || result=false
+    [[ "$out" == *"-> sysfs 580"* && "$out" == *"-> sysfs 578"* && "$out" == *"-> sysfs 579"* ]] || result=false
+
+    # Command line options win over the board template
+    CLI_SPI_DEV="/dev/spidev0.1"
+    CLI_I2C_DEV="/dev/i2c-3"
+    resolve_board_devices
+    [[ "$SPI_DEV" == "/dev/spidev0.1" && "$I2C_DEV" == "/dev/i2c-3" ]] || result=false
+
+    # A standard board writes no device lines: board.conf stays as before
+    CLI_SPI_DEV=""
+    CLI_I2C_DEV=""
+    BOARD_TYPE="WM1302"
+    get_board_config "$BOARD_TYPE" || result=false
+    resolve_board_devices
+    [[ "$SPI_DEV" == "/dev/spidev0.0" && -z "$I2C_DEV" ]] || result=false
+    write_board_conf "$SX1261_RESET_BCM"
+    grep -q -E '^(SPI_DEV|I2C_DEV)=' "$BOARD_CONF" && result=false
+    grep -qx 'SX1302_RESET_BCM=17' "$BOARD_CONF" || result=false
+
+    $result
+)
 
 #######################################
 # Sanitization Tests
@@ -780,6 +922,9 @@ main() {
     run_test "validate_antenna_gain - valid inputs" test_validate_antenna_gain_valid
     run_test "validate_antenna_gain - invalid inputs" test_validate_antenna_gain_invalid
     run_test "get_board_config" test_get_board_config
+    run_test "get_board_config - SPI/I2C devices" test_get_board_config_devices
+    run_test "validate_pin_spec" test_validate_pin_spec
+    run_test "validate_device_path" test_validate_device_path
 
     # Run sanitization tests
     run_test "sanitize_for_sed" test_sanitize_for_sed
@@ -820,6 +965,10 @@ main() {
     run_test "pin - unknown chip fails" test_pin_unknown_chip_fails
     run_test "pin - ambiguous chip pattern fails" test_pin_ambiguous_chip_fails
     run_test "pin - invalid specification fails" test_pin_invalid_spec_fails
+
+    # Run board device tests (SPI/I2C device per board)
+    run_test "station.conf - SPI device from board" test_station_conf_template_spi_device
+    run_test "board.conf - devices from template to reset_lgw.sh" test_board_conf_devices_end_to_end
 
     # Teardown
     teardown_test_env

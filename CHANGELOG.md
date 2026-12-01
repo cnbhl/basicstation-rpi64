@@ -21,6 +21,22 @@
   - An unknown chip, an ambiguous pattern or a line beyond the chip's size stops the script
     with an error before any GPIO is touched
   - Plain BCM numbers work as before
+* feature: SPI and I2C device per board, board profiles for the Seeed reComputer R1000 (#39)
+  - `board.conf.template` takes two optional fields, SPI device and I2C device; new options
+    `--spi-dev` and `--i2c-dev` override them (Docker: `SPI_DEV`, `I2C_DEV`)
+  - The SPI device is written to `station.conf` and used for the EUI detection
+  - The I2C device of the temperature sensor is selectable at runtime: the HAL uses the
+    environment variable `LGW_I2C_DEVICE` when set, otherwise `/dev/i2c-1` as before. Setup puts
+    it into the systemd service, `start-station.sh` reads `I2C_DEV` from `board.conf`
+  - New boards `R1000` (hardware v1.1) and `R1000_V10` (v1.0): expander lines, `/dev/spidev1.1` /
+    `/dev/spidev0.1`, `/dev/i2c-6` / `/dev/i2c-3`. Derived from Seeed's device tree overlay and
+    sx1302_hal patches; not yet confirmed on hardware
+  - The SPI/I2C device check of the setup now runs after the board selection, with the devices
+    of the selected board
+  - The manual board configuration accepts `<chip label>/<line>` and `none`
+  - Existing checkouts need one HAL rebuild for `LGW_I2C_DEVICE`:
+    `rm -rf deps/lgw1302/platform-corecell && make platform=corecell variant=std`.
+    Boards on `/dev/i2c-1` work without it
 
 ## 2.0.6-cnbhl.1.6 - 2025-02-04
 

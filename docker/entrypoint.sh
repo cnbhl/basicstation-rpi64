@@ -27,7 +27,7 @@ warn() { echo "WARN: $*" >&2; }
 # =============================================================================
 # Validate BOARD (required for all modes)
 # =============================================================================
-[[ -z "${BOARD:-}" ]] && die "BOARD is required (WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, or custom)"
+[[ -z "${BOARD:-}" ]] && die "BOARD is required (WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10, or custom)"
 
 # =============================================================================
 # Resolve board GPIO pins
@@ -47,6 +47,18 @@ else
     SX1302_RESET_BCM=$(echo "$board_line" | cut -d: -f3)
     SX1302_POWER_EN_BCM=$(echo "$board_line" | cut -d: -f4)
     SX1261_RESET_BCM=$(echo "$board_line" | cut -d: -f5)
+    # Optional fields: SPI device and I2C device of the board
+    BOARD_SPI_DEV=$(echo "$board_line" | cut -d: -f6)
+    BOARD_I2C_DEV=$(echo "$board_line" | cut -d: -f7)
+fi
+
+# SPI and I2C device: environment variable > board template > default.
+# The HAL reads the I2C device of the temperature sensor from LGW_I2C_DEVICE
+# and falls back to /dev/i2c-1 when it is not set.
+SPI_DEV="${SPI_DEV:-${BOARD_SPI_DEV:-/dev/spidev0.0}}"
+I2C_DEV="${I2C_DEV:-${BOARD_I2C_DEV:-}}"
+if [[ -n "$I2C_DEV" ]]; then
+    export LGW_I2C_DEVICE="$I2C_DEV"
 fi
 
 # =============================================================================
@@ -67,8 +79,6 @@ detect_eui() {
     if [[ ! -x "$CHIP_ID_BIN" ]]; then
         die "chip_id binary not found. Cannot auto-detect EUI."
     fi
-
-    SPI_DEV="${SPI_DEV:-/dev/spidev0.0}"
 
     # chip_id calls system("./reset_lgw.sh start"), so we must cd to scripts dir
     local chip_output
@@ -150,7 +160,6 @@ fi
 # =============================================================================
 ANTENNA_GAIN="${ANTENNA_GAIN:-0}"
 LOG_LEVEL="${LOG_LEVEL:-DEBUG}"
-SPI_DEV="${SPI_DEV:-/dev/spidev0.0}"
 
 # =============================================================================
 # Generate station.conf from template
@@ -161,7 +170,7 @@ sed -e "s|{{GATEWAY_EUI}}|$GATEWAY_EUI|g" \
     -e "s|{{PPS_SOURCE}}|$PPS_SOURCE|g" \
     -e "s|{{ANTENNA_GAIN}}|$ANTENNA_GAIN|g" \
     -e "s|{{LOG_FILE}}|stderr|g" \
-    -e "s|/dev/spidev0.0|$SPI_DEV|g" \
+    -e "s|{{SPI_DEV}}|$SPI_DEV|g" \
     -e "s|\"log_level\": \"DEBUG\"|\"log_level\": \"$LOG_LEVEL\"|g" \
     "$STATION_CONF_TEMPLATE" > "$CONFIG_DIR/station.conf"
 
@@ -198,6 +207,7 @@ echo "  Gateway EUI:  $GATEWAY_EUI"
 echo "  GPS:          ${GPS_DEV:-disabled}"
 echo "  Antenna Gain: ${ANTENNA_GAIN} dBi"
 echo "  SPI Device:   $SPI_DEV"
+echo "  I2C Device:   ${I2C_DEV:-/dev/i2c-1}"
 echo "  Log Level:    $LOG_LEVEL"
 echo "========================================="
 echo ""

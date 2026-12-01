@@ -72,7 +72,7 @@ For CI/CD pipelines and scripted deployments:
 |--------|-------------|
 | `-y, --non-interactive` | Enable non-interactive mode |
 | `--force` | Overwrite existing credentials |
-| `--board <type>` | Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH |
+| `--board <type>` | Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10 |
 | `--region <code>` | TTN region: eu1, nam1, au1 |
 | `--eui <hex\|auto>` | Gateway EUI (16 hex chars) or 'auto' |
 | `--cups-key <key>` | CUPS API key |
@@ -82,6 +82,8 @@ For CI/CD pipelines and scripted deployments:
 | `--antenna-gain <dBi>` | Antenna gain for TX power adjustment (0-15, default: 0) |
 | `--service / --no-service` | Enable/disable systemd service |
 | `--skip-build` | Skip build if binary exists |
+| `--spi-dev <device>` | SPI device of the concentrator (default: from board, else `/dev/spidev0.0`) |
+| `--i2c-dev <device>` | I2C device of the temperature sensor (default: from board, else `/dev/i2c-1`) |
 
 ## Supported Boards
 
@@ -164,17 +166,20 @@ docker logs -f basicstation
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `BOARD` | Yes | -- | WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, or `custom` |
+| `BOARD` | Yes | -- | WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10, or `custom` |
 | `REGION` | Yes | -- | TTN region: eu1, nam1, au1 |
 | `GATEWAY_EUI` | Yes | -- | 16 hex chars or `auto` (chip detection) |
 | `CUPS_KEY` | Yes | -- | TTN CUPS API key |
 | `EUI_ONLY` | No | -- | Set to `1` to detect EUI and exit (no CUPS_KEY needed) |
 | `GPS_DEV` | No | _(disabled)_ | GPS device path or `none` |
 | `ANTENNA_GAIN` | No | `0` | Antenna gain in dBi (0-15) |
-| `SPI_DEV` | No | `/dev/spidev0.0` | SPI device path |
+| `SPI_DEV` | No | from board, else `/dev/spidev0.0` | SPI device path |
+| `I2C_DEV` | No | from board, else `/dev/i2c-1` | I2C device of the temperature sensor |
 | `LOG_LEVEL` | No | `DEBUG` | Station log level |
 
 For custom boards, set `BOARD=custom` and provide `SX1302_RESET_GPIO`, `POWER_EN_GPIO`, `SX1261_RESET_GPIO`.
+Each of them takes a BCM number, `<chip label>/<line>` for a pin on another GPIO chip, or `none`
+(see [docs/SUPPORTED_BOARDS.md](docs/SUPPORTED_BOARDS.md)).
 
 ## Running
 

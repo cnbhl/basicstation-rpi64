@@ -27,6 +27,21 @@ validate_gpio() {
     [[ "$pin" =~ ^[0-9]+$ ]] && [ "$pin" -ge 0 ] && [ "$pin" -le 27 ]
 }
 
+# Validate a pin specification as understood by reset_lgw.sh:
+#   BCM number 0-27, <chip label>/<line number> (label may be a shell pattern), or "none"
+validate_pin_spec() {
+    local spec="$1"
+    [[ "$spec" == "none" ]] && return 0
+    validate_gpio "$spec" && return 0
+    [[ "$spec" =~ ^[^/[:space:]:]+/[0-9]+$ ]]
+}
+
+# Validate a device path such as /dev/spidev0.0 or /dev/i2c-1
+validate_device_path() {
+    local dev="$1"
+    [[ "$dev" =~ ^/dev/[A-Za-z0-9._/-]+$ ]]
+}
+
 # Validate antenna gain (0-15 dBi, can be decimal)
 # Args: $1 = antenna gain value
 # Returns: 0 if valid, 1 otherwise
@@ -73,7 +88,8 @@ validate_board_type() {
     if [[ ! -f "$BOARD_CONF_TEMPLATE" ]]; then
         # If template not found, accept known board types
         [[ "$board" == "WM1302" || "$board" == "PG1302" || "$board" == "LR1302" || \
-           "$board" == "SX1302_WS" || "$board" == "SEMTECH" ]]
+           "$board" == "SX1302_WS" || "$board" == "SEMTECH" || \
+           "$board" == "R1000" || "$board" == "R1000_V10" ]]
         return
     fi
 
@@ -92,6 +108,7 @@ validate_board_type() {
 # Get board configuration from template
 # Args: $1 = board type
 # Sets: SX1302_RESET_BCM, SX1302_POWER_EN_BCM, SX1261_RESET_BCM (global vars)
+#       BOARD_SPI_DEV, BOARD_I2C_DEV (empty = default device)
 # Returns: 0 if found, 1 otherwise
 get_board_config() {
     local board="$1"
@@ -100,13 +117,15 @@ get_board_config() {
         return 1
     fi
 
-    while IFS=: read -r btype bdesc breset bpower bsx1261; do
+    while IFS=: read -r btype bdesc breset bpower bsx1261 bspi bi2c; do
         # Skip comments and empty lines
         [[ "$btype" =~ ^#.*$ || -z "$btype" ]] && continue
         if [[ "$btype" == "$board" ]]; then
             SX1302_RESET_BCM="$breset"
             SX1302_POWER_EN_BCM="$bpower"
             SX1261_RESET_BCM="${bsx1261:-5}"
+            BOARD_SPI_DEV="${bspi:-}"
+            BOARD_I2C_DEV="${bi2c:-}"
             return 0
         fi
     done < "$BOARD_CONF_TEMPLATE"

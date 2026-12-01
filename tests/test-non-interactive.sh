@@ -123,7 +123,22 @@ test_help_flag() {
     [[ "$output" == *"--board"* ]] && \
     [[ "$output" == *"--region"* ]] && \
     [[ "$output" == *"--eui"* ]] && \
-    [[ "$output" == *"--cups-key"* ]]
+    [[ "$output" == *"--cups-key"* ]] && \
+    [[ "$output" == *"--spi-dev"* ]] && \
+    [[ "$output" == *"--i2c-dev"* ]]
+}
+
+test_invalid_device_options() {
+    local output result=true
+
+    # Device options must be device paths
+    output=$("$SCRIPT_DIR/setup-gateway.sh" --spi-dev spidev1.1 2>&1) || true
+    [[ "$output" == *"--spi-dev must be a device path"* ]] || result=false
+
+    output=$("$SCRIPT_DIR/setup-gateway.sh" --i2c-dev "" 2>&1) || true
+    [[ "$output" == *"--i2c-dev requires a value"* ]] || result=false
+
+    $result
 }
 
 test_missing_required_args() {
@@ -314,6 +329,7 @@ main() {
 
     # Run argument parsing tests
     run_test "Help flag shows non-interactive options" test_help_flag
+    run_test "Invalid --spi-dev / --i2c-dev are rejected" test_invalid_device_options
     run_test "Missing required args shows error" test_missing_required_args
     run_test "Invalid board type rejected" test_invalid_board
     run_test "Invalid region rejected" test_invalid_region

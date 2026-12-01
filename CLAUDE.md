@@ -53,11 +53,13 @@ Main entry point that sources modular libraries from `lib/`. Supports both inter
 - `-v, --verbose` - Enable debug logging
 - `--skip-deps` - Skip dependency checks
 - `--skip-gps` - Skip GPS auto-detection
+- `--spi-dev <device>` - SPI device of the concentrator (default: from board, else `/dev/spidev0.0`)
+- `--i2c-dev <device>` - I2C device of the temperature sensor (default: from board, else `/dev/i2c-1`)
 
 **Non-Interactive Mode Options** (for CI/CD and scripted deployments):
 - `-y, --non-interactive` - Enable non-interactive mode (required for automation)
 - `--force` - Overwrite existing credentials without prompting
-- `--board <type>` - Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH
+- `--board <type>` - Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10
 - `--region <code>` - TTN region: eu1, nam1, au1
 - `--eui <hex|auto>` - Gateway EUI (16 hex chars) or 'auto' for hardware detection
 - `--cups-key <key>` - CUPS API key
@@ -82,17 +84,35 @@ The setup wizard supports multiple SX1302 concentrator boards with different GPI
 - **LR1302** (Elecrow) - Reset=17, PowerEN=18, SX1261=5
 - **SX1302_WS** (Waveshare) - Reset=23, PowerEN=18, SX1261=22
 - **SEMTECH** (Reference Design) - Reset=23, PowerEN=18, SX1261=22
+- **R1000** (Seeed reComputer R1000 v1.1 with WM1302) - port expander lines `*-0021/2`, `/0`, `/1`,
+  SPI `/dev/spidev1.1`, I2C `/dev/i2c-6`
+- **R1000_V10** (hardware v1.0) - same lines, SPI `/dev/spidev0.1`, I2C `/dev/i2c-3`
 
 **Configuration flow**:
 1. `step_select_board()` in `lib/setup.sh` presents board menu
 2. User selects board or enters custom GPIO pins
-3. Configuration saved to `examples/corecell/cups-ttn/board.conf`
-4. `reset_lgw.sh` reads `board.conf` at runtime for GPIO control
+3. `resolve_board_devices()` picks SPI/I2C device: CLI option > board template > default
+4. `write_board_conf()` saves `examples/corecell/cups-ttn/board.conf` (`SPI_DEV`/`I2C_DEV` lines only
+   when they differ from the defaults)
+5. `check_board_devices()` verifies that both devices exist (after board selection, because the
+   devices depend on the board; skipped with `--skip-deps`)
+6. `reset_lgw.sh` reads `board.conf` at runtime for GPIO control
 
 **Adding new boards**: Edit `board.conf.template` with format:
 ```
-BOARD_ID:Description:SX1302_RESET_BCM:POWER_EN_BCM:SX1261_RESET_BCM
+BOARD_ID:Description:SX1302_RESET_BCM:POWER_EN_BCM:SX1261_RESET_BCM[:SPI_DEV[:I2C_DEV]]
 ```
+The pin fields take a BCM number, `<chip label>/<line>` or `none` (no colon allowed in a field).
+
+**SPI device**: `{{SPI_DEV}}` in `station.conf.template` (`"device"`), also passed to `chip_id -d`.
+
+**I2C device (temperature sensor)**: the HAL has `/dev/i2c-1` compiled in. `deps/lgw1302/prep.sh`
+rewrites `I2C_DEVICE` in `loragw_i2c.h` into `lgw_i2c_device()`, which returns the environment
+variable `LGW_I2C_DEVICE` if set and non-empty, else `/dev/i2c-1`. The variable is set by the
+systemd unit (`Environment=`, written by `step_setup_service()` only for non-default devices), by
+`start-station.sh` (from `I2C_DEV` in `board.conf`), by `docker/entrypoint.sh` (`I2C_DEV`) and for
+`chip_id` via `sudo env`. `prep.sh` only runs when `deps/lgw1302/platform-corecell` does not exist:
+an older checkout needs `rm -rf deps/lgw1302/platform-corecell` and a rebuild to get the change.
 
 See [docs/SUPPORTED_BOARDS.md](docs/SUPPORTED_BOARDS.md) for detailed GPIO reference.
 
@@ -102,7 +122,7 @@ See [docs/SUPPORTED_BOARDS.md](docs/SUPPORTED_BOARDS.md) for detailed GPIO refer
 Core utilities including:
 - **Output functions**: `print_header()`, `print_success()`, `print_warning()`, `print_error()`, `print_banner()`
 - **Input functions**: `confirm()`, `read_secret()`, `read_validated()`
-- **System checks**: `command_exists()`, `file_exists()`, `file_executable()`, `dir_exists()`, `check_spi_available()`, `check_i2c_available()`
+- **System checks**: `command_exists()`, `file_exists()`, `file_executable()`, `dir_exists()`, `check_spi_available([dev])`, `check_i2c_available([dev])`, `check_board_devices()` (SPI and I2C device of the selected board; not part of `check_all_dependencies()`)
 - **Privilege detection**:
   - `is_root()` - Check if running as root (EUID=0)
   - `check_sudo_available()` - Check sudo availability, sets `HAVE_SUDO` and `IS_ROOT` flags
@@ -124,9 +144,11 @@ Input validation:
 - `validate_eui(eui)` - Validate 16-char hex Gateway EUI
 - `validate_not_empty(value)` - Check non-empty string
 - `validate_gpio(pin)` - Validate BCM GPIO pin number (0-27)
+- `validate_pin_spec(spec)` - Validate a pin as accepted by `reset_lgw.sh`: BCM number, `<chip label>/<line>` or `none`
+- `validate_device_path(dev)` - Validate a `/dev/...` path (`--spi-dev`, `--i2c-dev`)
 - `validate_region(region)` - Validate TTN region code (eu1, nam1, au1)
 - `validate_board_type(board)` - Validate board type against template
-- `get_board_config(board)` - Get GPIO config for board, sets `SX1302_RESET_BCM`, `SX1302_POWER_EN_BCM`, `SX1261_RESET_BCM`
+- `get_board_config(board)` - Get GPIO config for board, sets `SX1302_RESET_BCM`, `SX1302_POWER_EN_BCM`, `SX1261_RESET_BCM`, `BOARD_SPI_DEV`, `BOARD_I2C_DEV` (empty = default device)
 - `sanitize_for_sed(input)` - Escape special chars for sed
 
 #### `lib/file_ops.sh`
@@ -185,6 +207,7 @@ Set in `setup-gateway.sh`, used across libs:
 - `STATION_BINARY`, `CHIP_ID_TOOL`, `RESET_LGW_SCRIPT`
 - `BOARD_CONF`, `BOARD_CONF_TEMPLATE` - Board configuration files
 - `BOARD_TYPE`, `SX1302_RESET_BCM`, `SX1302_POWER_EN_BCM` - Board GPIO settings
+- `SPI_DEV`, `I2C_DEV` - Devices of the concentrator (`I2C_DEV` empty = HAL default `/dev/i2c-1`); `BOARD_SPI_DEV`, `BOARD_I2C_DEV` - values from the board template
 - `TTN_REGION`, `CUPS_URI`, `GATEWAY_EUI`, `CUPS_KEY`
 - `LOG_FILE`, `GPS_DEVICE`, `MODE`, `SKIP_DEPS`
 
@@ -194,6 +217,7 @@ Set in `setup-gateway.sh`, used across libs:
 - `CLI_BOARD`, `CLI_REGION`, `CLI_EUI` - CLI-provided configuration values
 - `CLI_CUPS_KEY`, `CLI_CUPS_KEY_FILE` - CUPS key from CLI or file
 - `CLI_LOG_FILE`, `CLI_GPS` - Log and GPS settings from CLI
+- `CLI_SPI_DEV`, `CLI_I2C_DEV` - Device overrides from `--spi-dev` / `--i2c-dev`
 - `CLI_SERVICE` - "yes", "no", or "" for service setup preference
 - `CLI_SKIP_BUILD` - Boolean, skip build if binary exists
 
@@ -212,6 +236,7 @@ TTN CUPS configuration directory:
   - `{{LOG_FILE}}` - Station log file path
   - `{{GPS_DEVICE}}` - GPS device path (quoted string) or empty string `""`
   - `{{PPS_SOURCE}}` - PPS timing mode: `"gps"` (with GPS) or `"fuzzy"` (network time sync)
+  - `{{SPI_DEV}}` - SPI device of the concentrator (default `/dev/spidev0.0`)
 - `reset_lgw.sh` - GPIO reset script with Pi 5 support (single source of truth)
 - `start-station.sh` - Launch script (`-d` flag for debug variant)
 - `rinit.sh` - Radio initialization called by station (invokes `reset_lgw.sh`)
@@ -252,12 +277,12 @@ An unresolvable pin stops the script with exit code 1 before any GPIO is exporte
 access goes through `GPIO_SYSFS_DIR`, so `start` can run against a fake directory in tests.
 The variable names keep their `_BCM` suffix for backward compatibility.
 
-**Seeed reComputer R1000 (issue #39, in progress):** CM4 carrier with a PCA9535 at I2C 0x21
-(`5-0021` on hardware v1.1, `3-0021` on v1.0): line 0 = power enable, line 1 = SX1261 reset,
-line 2 = SX1302 reset (same as Seeed's own sx1302_hal patches in `meta-seeed-cm4`). Header
-GPIO 17/18 are the SPI1 chip selects there. Still missing for a complete board profile: the
-SPI device (`/dev/spidev1.1` on v1.1, `/dev/spidev0.1` on v1.0) and the I2C device of the
-temperature sensor (bus 6 on v1.1, bus 3 on v1.0; the HAL is built with `/dev/i2c-1`).
+**Seeed reComputer R1000 (issue #39):** CM4 carrier with a PCA9535 at I2C 0x21 (`5-0021` on
+hardware v1.1, `3-0021` on v1.0): line 0 = power enable, line 1 = SX1261 reset, line 2 = SX1302
+reset (same as Seeed's own sx1302_hal patches in `meta-seeed-cm4`). Header GPIO 17/18 are the
+SPI1 chip selects there. SPI device `/dev/spidev1.1` (v1.1) or `/dev/spidev0.1` (v1.0), temperature
+sensor on I2C bus 6 (v1.1) or 3 (v1.0). Board profiles `R1000` and `R1000_V10` carry all of this;
+they are derived from Seeed's sources and not yet confirmed on hardware by this project.
 
 ### Duty Cycle Enforcement (cherry-picked from MultiTech)
 
@@ -463,8 +488,8 @@ Test scripts for validating setup functionality:
 
 **Running tests:**
 ```bash
-./tests/test-setup.sh           # Unit tests (15 tests)
-./tests/test-non-interactive.sh # Integration tests (14 tests)
+./tests/test-setup.sh           # Unit tests (44 tests)
+./tests/test-non-interactive.sh # Integration tests (15 tests)
 ```
 
 **Unit tests (`test-setup.sh`)** cover:
@@ -547,18 +572,19 @@ docker run -d --privileged --network host \
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `BOARD` | Yes | -- | WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, or `custom` |
+| `BOARD` | Yes | -- | WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10, or `custom` |
 | `REGION` | Yes | -- | TTN region: eu1, nam1, au1 |
 | `GATEWAY_EUI` | Yes | -- | 16 hex chars or `auto` (chip detection) |
 | `CUPS_KEY` | Yes | -- | TTN CUPS API key (NNSXS.xxx...) |
 | `EUI_ONLY` | No | -- | Set to `1` to detect Gateway EUI and exit (only `BOARD` required) |
 | `GPS_DEV` | No | _(disabled)_ | GPS device path (e.g. `/dev/ttyS0`) or `none` |
 | `ANTENNA_GAIN` | No | `0` | Antenna gain in dBi (0-15) |
-| `SPI_DEV` | No | `/dev/spidev0.0` | SPI device path |
+| `SPI_DEV` | No | from board, else `/dev/spidev0.0` | SPI device path |
+| `I2C_DEV` | No | from board, else `/dev/i2c-1` | I2C device of the temperature sensor (exported as `LGW_I2C_DEVICE`) |
 | `LOG_LEVEL` | No | `DEBUG` | Station log level |
-| `SX1302_RESET_GPIO` | If custom | -- | BCM pin for SX1302 reset |
-| `POWER_EN_GPIO` | If custom | -- | BCM pin for power enable |
-| `SX1261_RESET_GPIO` | If custom | -- | BCM pin for SX1261 reset |
+| `SX1302_RESET_GPIO` | If custom | -- | Pin for SX1302 reset (BCM number, `<chip label>/<line>` or `none`) |
+| `POWER_EN_GPIO` | If custom | -- | Pin for power enable |
+| `SX1261_RESET_GPIO` | If custom | -- | Pin for SX1261 reset |
 
 ### Docker Files
 

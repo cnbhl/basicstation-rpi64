@@ -51,6 +51,12 @@ BOARD_TYPE=""
 SX1302_RESET_BCM=""
 SX1302_POWER_EN_BCM=""
 
+# Devices of the concentrator (set by step_select_board: CLI > board template > default)
+SPI_DEV="/dev/spidev0.0"
+I2C_DEV=""          # empty = HAL default (/dev/i2c-1)
+BOARD_SPI_DEV=""    # from board.conf.template, empty = default
+BOARD_I2C_DEV=""
+
 #######################################
 # Non-Interactive Mode Variables
 #######################################
@@ -67,6 +73,8 @@ CLI_LOG_FILE=""
 CLI_GPS=""
 CLI_GPS_MODE=""
 CLI_ANTENNA_GAIN=""
+CLI_SPI_DEV=""
+CLI_I2C_DEV=""
 CLI_SERVICE=""  # "yes", "no", or ""
 CLI_SKIP_BUILD=false
 
@@ -106,11 +114,14 @@ print_usage() {
     echo "  -v, --verbose    Enable verbose (debug) logging"
     echo "  --skip-deps      Skip dependency checks (advanced users only)"
     echo "  --skip-gps       Skip GPS auto-detection (manual entry or disable)"
+    echo "  --spi-dev <dev>  SPI device of the concentrator (default: from board, else /dev/spidev0.0)"
+    echo "  --i2c-dev <dev>  I2C device of the temperature sensor (default: from board, else /dev/i2c-1)"
     echo ""
     echo "Non-Interactive Mode:"
     echo "  -y, --non-interactive  Enable non-interactive mode (required for automation)"
     echo "  --force                Overwrite existing credentials without prompting"
-    echo "  --board <type>         Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH"
+    echo "  --board <type>         Board type: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH,"
+    echo "                         R1000, R1000_V10 (see board.conf.template)"
     echo "  --region <code>        TTN region: eu1, nam1, au1"
     echo "  --eui <hex|auto>       Gateway EUI (16 hex chars) or 'auto' for detection"
     echo "  --cups-key <key>       CUPS API key"
@@ -260,6 +271,30 @@ parse_args() {
                 CLI_ANTENNA_GAIN="$2"
                 shift 2
                 ;;
+            --spi-dev)
+                if [[ -z "${2:-}" ]]; then
+                    print_error "Error: --spi-dev requires a value"
+                    exit 1
+                fi
+                if ! validate_device_path "$2"; then
+                    print_error "Error: --spi-dev must be a device path such as /dev/spidev0.0"
+                    exit 1
+                fi
+                CLI_SPI_DEV="$2"
+                shift 2
+                ;;
+            --i2c-dev)
+                if [[ -z "${2:-}" ]]; then
+                    print_error "Error: --i2c-dev requires a value"
+                    exit 1
+                fi
+                if ! validate_device_path "$2"; then
+                    print_error "Error: --i2c-dev must be a device path such as /dev/i2c-1"
+                    exit 1
+                fi
+                CLI_I2C_DEV="$2"
+                shift 2
+                ;;
             --service)
                 CLI_SERVICE="yes"
                 shift
@@ -292,7 +327,7 @@ validate_non_interactive_args() {
     if [[ -z "$CLI_BOARD" ]]; then
         errors+=("--board is required")
     elif ! validate_board_type "$CLI_BOARD"; then
-        errors+=("Invalid board type: $CLI_BOARD (use: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH)")
+        errors+=("Invalid board type: $CLI_BOARD (use: WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10)")
     fi
 
     # Region validation

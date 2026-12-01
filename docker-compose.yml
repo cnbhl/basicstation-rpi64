@@ -6,7 +6,7 @@ services:
     network_mode: host
     restart: unless-stopped
     environment:
-      # Required: Board type (WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, or custom)
+      # Required: Board type (WM1302, PG1302, LR1302, SX1302_WS, SEMTECH, R1000, R1000_V10, or custom)
       BOARD: PG1302
 
       # Required: TTN region (eu1, nam1, au1)
@@ -26,6 +26,9 @@ services:
 
       # Optional: SPI device path (default: /dev/spidev0.0)
       # SPI_DEV: /dev/spidev0.0
+
+      # Optional: I2C device of the temperature sensor (default: from board, else /dev/i2c-1)
+      # I2C_DEV: /dev/i2c-1
 
       # Optional: Log level (default: DEBUG)
       # LOG_LEVEL: DEBUG
