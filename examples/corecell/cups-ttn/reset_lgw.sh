@@ -2,6 +2,7 @@
 # Reset script for SX1302 CoreCell concentrators on Raspberry Pi
 # Supports multiple boards: WM1302 (Seeed), PG1302 (Dragino), and custom configs
 # Auto-detects GPIO chip offset for different Raspberry Pi models
+# Pins can sit on the 40-pin header or on another GPIO chip (see resolve_pin)
 
 # =============================================================================
 # Board Configuration
@@ -16,7 +17,7 @@ BOARD_TYPE="WM1302"
 
 # Load board configuration if available
 if [ -f "$BOARD_CONF" ]; then
-    # Source the config file (reads BOARD_TYPE, SX1302_RESET_BCM, SX1302_POWER_EN_BCM)
+    # Source the config file (reads BOARD_TYPE, SX1302_RESET_BCM, SX1302_POWER_EN_BCM, ...)
     . "$BOARD_CONF"
     echo "Loaded board configuration: $BOARD_TYPE"
 else
@@ -24,7 +25,7 @@ else
 fi
 
 # Additional GPIO pins (board-specific, can be extended in board.conf)
-# SX1261 reset pin - only used by some boards
+# SX1261 reset pin - only used by some boards ("none" to skip it)
 SX1261_RESET_BCM=${SX1261_RESET_BCM:-5}
 
 # AD5338R reset pin - leave empty to disable
@@ -109,33 +110,114 @@ detect_gpio_base() {
 }
 
 # =============================================================================
-# Calculate actual sysfs GPIO numbers
+# Resolve pin specifications to sysfs GPIO numbers
 # =============================================================================
+# A pin in board.conf (SX1302_RESET_BCM, SX1302_POWER_EN_BCM, SX1261_RESET_BCM,
+# AD5338R_RESET_BCM) can be given as:
+#   17          BCM number on the 40-pin header       -> <header base> + 17
+#   5-0021/2    line 2 of the GPIO chip labelled "5-0021", for carrier boards
+#               that wire the concentrator to another GPIO chip such as an
+#               I2C port expander                      -> <chip base> + 2
+#   *-0021/2    the label may be a shell pattern; it must match exactly one
+#               chip (Seeed reComputer R1000: the expander is "5-0021" on
+#               hardware v1.1 and "3-0021" on v1.0)
+#   none        pin not connected on this board        -> skipped
+# Chip labels are listed in /sys/class/gpio/gpiochip*/label.
+resolve_pin() {
+    spec="$1"
+    case "$spec" in
+        ''|none|NONE|-)
+            return 0
+            ;;
+        */*)
+            chip_pattern=${spec%/*}
+            line=${spec##*/}
+            case "$line" in
+                ''|*[!0-9]*)
+                    echo "ERROR: invalid GPIO '$spec' (expected <chip label>/<line number>)" >&2
+                    return 1
+                    ;;
+            esac
+            found=""
+            for chip in "$GPIO_SYSFS_DIR"/gpiochip*; do
+                [ -f "$chip/label" ] && [ -f "$chip/base" ] || continue
+                chip_label=$(cat "$chip/label" 2>/dev/null)
+                # shellcheck disable=SC2254  # the pattern is meant to glob
+                case "$chip_label" in
+                    $chip_pattern) ;;
+                    *) continue ;;
+                esac
+                if [ -n "$found" ]; then
+                    echo "ERROR: GPIO '$spec' matches more than one chip ('$found_label' and '$chip_label')" >&2
+                    return 1
+                fi
+                found="$chip"
+                found_label="$chip_label"
+            done
+            if [ -z "$found" ]; then
+                echo "ERROR: no GPIO chip labelled '$chip_pattern' found (GPIO '$spec')" >&2
+                return 1
+            fi
+            if [ -f "$found/ngpio" ]; then
+                ngpio=$(cat "$found/ngpio" 2>/dev/null)
+                if [ "$line" -ge "${ngpio:-0}" ]; then
+                    echo "ERROR: GPIO '$spec': chip '$found_label' has only ${ngpio:-0} lines" >&2
+                    return 1
+                fi
+            fi
+            echo $(( $(cat "$found/base" 2>/dev/null) + line ))
+            ;;
+        *[!0-9]*)
+            echo "ERROR: invalid GPIO '$spec' (expected BCM number, <chip label>/<line> or none)" >&2
+            return 1
+            ;;
+        *)
+            echo $((GPIO_BASE + spec))
+            ;;
+    esac
+}
+
+# Print one line of the pin mapping: describe_pin <name> <spec> <sysfs number>
+describe_pin() {
+    if [ -z "$3" ]; then
+        echo "  $1 not used"
+        return 0
+    fi
+    case "$2" in
+        */*) echo "  $1 $2 -> sysfs $3" ;;
+        *)   echo "  $1 BCM $2 -> sysfs $3" ;;
+    esac
+}
+
 GPIO_BASE=$(detect_gpio_base)
 
-SX1302_RESET_PIN=$((GPIO_BASE + SX1302_RESET_BCM))
-SX1302_POWER_EN_PIN=$((GPIO_BASE + SX1302_POWER_EN_BCM))
-SX1261_RESET_PIN=$((GPIO_BASE + SX1261_RESET_BCM))
-
-if [ -n "$AD5338R_RESET_BCM" ]; then
-    AD5338R_RESET_PIN=$((GPIO_BASE + AD5338R_RESET_BCM))
-else
-    AD5338R_RESET_PIN=""
-fi
+PIN_ERROR=0
+SX1302_RESET_PIN=$(resolve_pin "$SX1302_RESET_BCM") || PIN_ERROR=1
+SX1302_POWER_EN_PIN=$(resolve_pin "$SX1302_POWER_EN_BCM") || PIN_ERROR=1
+SX1261_RESET_PIN=$(resolve_pin "$SX1261_RESET_BCM") || PIN_ERROR=1
+AD5338R_RESET_PIN=$(resolve_pin "$AD5338R_RESET_BCM") || PIN_ERROR=1
 
 echo "Board: $BOARD_TYPE"
 echo "Detected GPIO base offset: $GPIO_BASE"
-echo "  SX1302 Reset:    BCM $SX1302_RESET_BCM -> sysfs $SX1302_RESET_PIN"
-echo "  SX1302 Power EN: BCM $SX1302_POWER_EN_BCM -> sysfs $SX1302_POWER_EN_PIN"
-echo "  SX1261 Reset:    BCM $SX1261_RESET_BCM -> sysfs $SX1261_RESET_PIN"
+describe_pin "SX1302 Reset:   " "$SX1302_RESET_BCM" "$SX1302_RESET_PIN"
+describe_pin "SX1302 Power EN:" "$SX1302_POWER_EN_BCM" "$SX1302_POWER_EN_PIN"
+describe_pin "SX1261 Reset:   " "$SX1261_RESET_BCM" "$SX1261_RESET_PIN"
+if [ -n "$AD5338R_RESET_PIN" ]; then
+    describe_pin "AD5338R Reset:  " "$AD5338R_RESET_BCM" "$AD5338R_RESET_PIN"
+fi
+
+if [ "$PIN_ERROR" -ne 0 ]; then
+    echo "ERROR: GPIO configuration of board '$BOARD_TYPE' could not be resolved, see above" >&2
+    exit 1
+fi
 
 WAIT_GPIO() { sleep 0.1; }
 
 export_gpio() {
   pin="$1"
   [ -z "$pin" ] && return 0
-  [ -d "/sys/class/gpio/gpio$pin" ] && return 0
-  echo "$pin" > /sys/class/gpio/export 2>/dev/null || {
+  [ -d "$GPIO_SYSFS_DIR/gpio$pin" ] && return 0
+  echo "$pin" > "$GPIO_SYSFS_DIR/export" 2>/dev/null || {
     echo "WARN: cannot export GPIO$pin (check numbering/offset)"
     return 0
   }
@@ -145,22 +227,22 @@ export_gpio() {
 set_dir() {
   pin="$1"; dir="$2"
   [ -z "$pin" ] && return 0
-  echo "$dir" > "/sys/class/gpio/gpio$pin/direction" 2>/dev/null || true
+  echo "$dir" > "$GPIO_SYSFS_DIR/gpio$pin/direction" 2>/dev/null || true
   WAIT_GPIO
 }
 
 set_val() {
   pin="$1"; val="$2"
   [ -z "$pin" ] && return 0
-  echo "$val" > "/sys/class/gpio/gpio$pin/value" 2>/dev/null || true
+  echo "$val" > "$GPIO_SYSFS_DIR/gpio$pin/value" 2>/dev/null || true
   WAIT_GPIO
 }
 
 unexport_gpio() {
   pin="$1"
   [ -z "$pin" ] && return 0
-  [ -d "/sys/class/gpio/gpio$pin" ] || return 0
-  echo "$pin" > /sys/class/gpio/unexport 2>/dev/null || true
+  [ -d "$GPIO_SYSFS_DIR/gpio$pin" ] || return 0
+  echo "$pin" > "$GPIO_SYSFS_DIR/unexport" 2>/dev/null || true
   WAIT_GPIO
 }
 
@@ -177,9 +259,9 @@ init() {
 }
 
 reset() {
-  echo "CoreCell reset through GPIO$SX1302_RESET_PIN..."
-  echo "SX1261 reset through GPIO$SX1261_RESET_PIN..."
-  echo "CoreCell power enable through GPIO$SX1302_POWER_EN_PIN..."
+  [ -n "$SX1302_RESET_PIN" ] && echo "CoreCell reset through GPIO$SX1302_RESET_PIN..."
+  [ -n "$SX1261_RESET_PIN" ] && echo "SX1261 reset through GPIO$SX1261_RESET_PIN..."
+  [ -n "$SX1302_POWER_EN_PIN" ] && echo "CoreCell power enable through GPIO$SX1302_POWER_EN_PIN..."
   [ -n "$AD5338R_RESET_PIN" ] && echo "CoreCell ADC reset through GPIO$AD5338R_RESET_PIN..."
 
   set_val "$SX1302_POWER_EN_PIN" 1

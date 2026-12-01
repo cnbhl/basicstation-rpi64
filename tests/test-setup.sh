@@ -582,6 +582,167 @@ test_gpio_base_override() {
 }
 
 #######################################
+# reset_lgw.sh pin resolution Tests
+# (pins on GPIO chips other than the 40-pin header, issue #39)
+#######################################
+
+# Run "reset_lgw.sh <action>" against a fake system and print stdout + stderr.
+# Usage: run_reset_lgw <case_dir> <action> [VAR=value ...]
+# <case_dir> may contain sys/ (fake /sys/class/gpio) and board.conf.
+run_reset_lgw() {
+    local case_dir="$1" action="$2"
+    shift 2
+    cp "$SCRIPT_DIR/examples/corecell/cups-ttn/reset_lgw.sh" "$case_dir/reset_lgw.sh"
+    env -i PATH="$PATH" \
+        GPIO_SYSFS_DIR="$case_dir/sys" \
+        GPIO_DEBUGFS="$case_dir/debug_gpio" \
+        DT_MODEL_FILE="$case_dir/model" \
+        "$@" \
+        sh "$case_dir/reset_lgw.sh" "$action" 2>&1
+}
+
+# Fake GPIO chips of a Seeed reComputer R1000 (CM4), as in issue #39:
+# header, firmware expander, PCA9535 port expander, touchscreen.
+# Usage: make_r1000_sysfs <sysfs_dir> <port expander label>
+make_r1000_sysfs() {
+    make_gpiochip "$1" 512 "pinctrl-bcm2711";      echo 58 > "$1/gpiochip512/ngpio"
+    make_gpiochip "$1" 570 "raspberrypi-exp-gpio"; echo 8  > "$1/gpiochip570/ngpio"
+    make_gpiochip "$1" 578 "$2";                   echo 16 > "$1/gpiochip578/ngpio"
+    make_gpiochip "$1" 594 "7inch-touchscreen-p";  echo 2  > "$1/gpiochip594/ngpio"
+}
+
+# board.conf of the R1000 profile: all three lines on the port expander
+write_r1000_board_conf() {
+    cat > "$1/board.conf" <<'EOF'
+BOARD_TYPE=R1000
+SX1302_RESET_BCM=*-0021/2
+SX1302_POWER_EN_BCM=*-0021/0
+SX1261_RESET_BCM=*-0021/1
+EOF
+}
+
+test_pin_header_bcm_unchanged() {
+    # Plain BCM numbers keep working and keep their output format
+    local result=true out
+    local d="$TEST_TEMP/pin_bcm"
+    mkdir -p "$d/sys"
+    make_gpiochip "$d/sys" 512 "pinctrl-bcm2711"
+    out=$(run_reset_lgw "$d" detect) || result=false
+
+    [[ "$out" == *"  SX1302 Reset:    BCM 17 -> sysfs 529"* ]] || result=false
+    [[ "$out" == *"  SX1302 Power EN: BCM 18 -> sysfs 530"* ]] || result=false
+    [[ "$out" == *"  SX1261 Reset:    BCM 5 -> sysfs 517"* ]] || result=false
+    $result
+}
+
+test_pin_expander_r1000_v11() {
+    # Hardware v1.1: port expander on I2C bus 5. Seeed's own reset script
+    # uses sysfs 580 (SX1302 reset), 578 (power enable), 579 (SX1261 reset).
+    local result=true out
+    local d="$TEST_TEMP/pin_r1000_v11"
+    mkdir -p "$d/sys"
+    make_r1000_sysfs "$d/sys" "5-0021"
+    write_r1000_board_conf "$d"
+    out=$(run_reset_lgw "$d" detect) || result=false
+
+    [[ "$out" == *"  SX1302 Reset:    *-0021/2 -> sysfs 580"* ]] || result=false
+    [[ "$out" == *"  SX1302 Power EN: *-0021/0 -> sysfs 578"* ]] || result=false
+    [[ "$out" == *"  SX1261 Reset:    *-0021/1 -> sysfs 579"* ]] || result=false
+    $result
+}
+
+test_pin_expander_r1000_v10() {
+    # Hardware v1.0: same expander, but on I2C bus 3
+    local result=true out
+    local d="$TEST_TEMP/pin_r1000_v10"
+    mkdir -p "$d/sys"
+    make_r1000_sysfs "$d/sys" "3-0021"
+    write_r1000_board_conf "$d"
+    out=$(run_reset_lgw "$d" detect) || result=false
+
+    [[ "$out" == *"-> sysfs 580"* ]] || result=false
+    [[ "$out" == *"-> sysfs 578"* ]] || result=false
+    [[ "$out" == *"-> sysfs 579"* ]] || result=false
+    $result
+}
+
+test_pin_none_is_skipped() {
+    # "none" pins are neither listed as GPIO nor exported or driven
+    local result=true out
+    local d="$TEST_TEMP/pin_none"
+    mkdir -p "$d/sys"
+    make_r1000_sysfs "$d/sys" "5-0021"
+    cat > "$d/board.conf" <<'EOF'
+BOARD_TYPE=CUSTOM
+SX1302_RESET_BCM=5-0021/2
+SX1302_POWER_EN_BCM=none
+SX1261_RESET_BCM=none
+EOF
+    out=$(run_reset_lgw "$d" detect) || result=false
+    [[ "$out" == *"  SX1302 Reset:    5-0021/2 -> sysfs 580"* ]] || result=false
+    [[ "$out" == *"  SX1302 Power EN: not used"* ]] || result=false
+    [[ "$out" == *"  SX1261 Reset:    not used"* ]] || result=false
+
+    # "start" writes only to the fake sysfs: the reset line is the only export
+    out=$(run_reset_lgw "$d" start) || result=false
+    [[ "$out" == *"CoreCell reset through GPIO580..."* ]] || result=false
+    [[ "$out" != *"power enable"* ]] || result=false
+    [[ "$out" != *"SX1261 reset through"* ]] || result=false
+    [[ "$(cat "$d/sys/export" 2>/dev/null)" == "580" ]] || result=false
+    $result
+}
+
+test_pin_unknown_chip_fails() {
+    local result=true out
+    local d="$TEST_TEMP/pin_unknown"
+    mkdir -p "$d/sys"
+    make_gpiochip "$d/sys" 512 "pinctrl-bcm2711"
+    write_r1000_board_conf "$d"
+
+    if out=$(run_reset_lgw "$d" start); then result=false; fi
+    [[ "$out" == *"no GPIO chip labelled '*-0021' found"* ]] || result=false
+    # Nothing may be exported when the configuration cannot be resolved
+    [[ ! -e "$d/sys/export" ]] || result=false
+    $result
+}
+
+test_pin_ambiguous_chip_fails() {
+    local result=true out
+    local d="$TEST_TEMP/pin_ambiguous"
+    mkdir -p "$d/sys"
+    make_r1000_sysfs "$d/sys" "5-0021"
+    make_gpiochip "$d/sys" 600 "3-0021"
+    write_r1000_board_conf "$d"
+
+    if out=$(run_reset_lgw "$d" detect); then result=false; fi
+    [[ "$out" == *"matches more than one chip"* ]] || result=false
+    $result
+}
+
+test_pin_invalid_spec_fails() {
+    local result=true out
+    local d="$TEST_TEMP/pin_invalid"
+    mkdir -p "$d/sys"
+    make_r1000_sysfs "$d/sys" "5-0021"
+
+    # Line beyond the 16 lines of the expander
+    printf 'BOARD_TYPE=CUSTOM\nSX1302_RESET_BCM=5-0021/16\n' > "$d/board.conf"
+    if out=$(run_reset_lgw "$d" detect); then result=false; fi
+    [[ "$out" == *"has only 16 lines"* ]] || result=false
+
+    # Not a number, not <label>/<line>, not none
+    printf 'BOARD_TYPE=CUSTOM\nSX1302_RESET_BCM=GPIO17\n' > "$d/board.conf"
+    if out=$(run_reset_lgw "$d" detect); then result=false; fi
+    [[ "$out" == *"invalid GPIO 'GPIO17'"* ]] || result=false
+
+    # Line part is not a number
+    printf 'BOARD_TYPE=CUSTOM\nSX1302_RESET_BCM=5-0021/x\n' > "$d/board.conf"
+    if out=$(run_reset_lgw "$d" detect); then result=false; fi
+    [[ "$out" == *"invalid GPIO '5-0021/x'"* ]] || result=false
+    $result
+}
+
+#######################################
 # Main
 #######################################
 
@@ -650,6 +811,15 @@ main() {
     run_test "gpio base - debugfs without range (CM4)" test_gpio_base_debugfs_without_range
     run_test "gpio base - model fallback" test_gpio_base_model_fallback
     run_test "gpio base - GPIO_BASE override" test_gpio_base_override
+
+    # Run reset_lgw.sh pin resolution tests
+    run_test "pin - BCM numbers on the header unchanged" test_pin_header_bcm_unchanged
+    run_test "pin - port expander, reComputer R1000 v1.1" test_pin_expander_r1000_v11
+    run_test "pin - port expander, reComputer R1000 v1.0" test_pin_expander_r1000_v10
+    run_test "pin - 'none' is skipped" test_pin_none_is_skipped
+    run_test "pin - unknown chip fails" test_pin_unknown_chip_fails
+    run_test "pin - ambiguous chip pattern fails" test_pin_ambiguous_chip_fails
+    run_test "pin - invalid specification fails" test_pin_invalid_spec_fails
 
     # Teardown
     teardown_test_env

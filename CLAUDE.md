@@ -241,6 +241,24 @@ moved RP1 to gpiochip15. `reset_lgw.sh detect` prints the mapping without touchi
 detection is covered by `tests/test-setup.sh` (fake sysfs/debugfs via `GPIO_SYSFS_DIR`,
 `GPIO_DEBUGFS`, `DT_MODEL_FILE`).
 
+**Pin forms in `board.conf`** (`resolve_pin()` in `reset_lgw.sh`), for `SX1302_RESET_BCM`,
+`SX1302_POWER_EN_BCM`, `SX1261_RESET_BCM`, `AD5338R_RESET_BCM`:
+- `17` - BCM number on the 40-pin header (header base is added)
+- `5-0021/2` - line 2 of the GPIO chip with sysfs label `5-0021` (I2C port expander etc.); the
+  label may be a shell pattern (`*-0021/2`) that must match exactly one chip
+- `none` - pin not connected, skipped
+
+An unresolvable pin stops the script with exit code 1 before any GPIO is exported. All sysfs
+access goes through `GPIO_SYSFS_DIR`, so `start` can run against a fake directory in tests.
+The variable names keep their `_BCM` suffix for backward compatibility.
+
+**Seeed reComputer R1000 (issue #39, in progress):** CM4 carrier with a PCA9535 at I2C 0x21
+(`5-0021` on hardware v1.1, `3-0021` on v1.0): line 0 = power enable, line 1 = SX1261 reset,
+line 2 = SX1302 reset (same as Seeed's own sx1302_hal patches in `meta-seeed-cm4`). Header
+GPIO 17/18 are the SPI1 chip selects there. Still missing for a complete board profile: the
+SPI device (`/dev/spidev1.1` on v1.1, `/dev/spidev0.1` on v1.0) and the I2C device of the
+temperature sensor (bus 6 on v1.1, bus 3 on v1.0; the HAL is built with `/dev/i2c-1`).
+
 ### Duty Cycle Enforcement (cherry-picked from MultiTech)
 
 Sliding window duty cycle tracking for ETSI EN 300 220 compliance. Cherry-picked from

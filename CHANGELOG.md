@@ -12,6 +12,15 @@
   - Model fallback recognises the Compute Module 5 (base 571)
   - New `reset_lgw.sh detect` prints the pin mapping without touching any GPIO
   - Unit tests for the detection with fake sysfs/debugfs layouts
+* feature: `reset_lgw.sh` can drive pins on GPIO chips other than the 40-pin header (#39).
+  Carrier boards such as the Seeed reComputer R1000 wire the concentrator's reset and power
+  lines to an I2C port expander, which the "header base + BCM number" scheme cannot reach
+  - A pin in `board.conf` may be `<chip label>/<line>` (e.g. `5-0021/2`); the label may be a
+    shell pattern (`*-0021/2`) that must match exactly one chip
+  - `none` marks a pin that is not connected and is skipped
+  - An unknown chip, an ambiguous pattern or a line beyond the chip's size stops the script
+    with an error before any GPIO is touched
+  - Plain BCM numbers work as before
 
 ## 2.0.6-cnbhl.1.6 - 2025-02-04
 

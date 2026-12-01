@@ -150,6 +150,49 @@ SX1261_RESET_BCM=22
 BOARD_TYPE=CUSTOM
 ```
 
+### Pins on Another GPIO Chip (Port Expanders)
+
+Some carrier boards do not route the concentrator's reset and power lines to the
+40-pin header but to a separate GPIO chip, for example an I2C port expander. In
+`board.conf` each pin accepts one of three forms:
+
+| Form | Meaning |
+|------|---------|
+| `17` | BCM number on the 40-pin header (the GPIO base is added automatically) |
+| `5-0021/2` | Line 2 of the GPIO chip whose label is `5-0021` |
+| `none` | Pin is not connected on this board and is skipped |
+
+The chip label may be a shell pattern such as `*-0021/2`, as long as it matches
+exactly one chip. This helps when the same expander sits on a different I2C bus
+depending on the hardware revision.
+
+List the chips and their labels with:
+
+```bash
+grep . /sys/class/gpio/gpiochip*/label
+```
+
+Example for a Seeed reComputer R1000 (CM4 carrier with a PCA9535 expander at I2C
+address 0x21; `5-0021` on hardware v1.1, `3-0021` on v1.0). GPIO 17 and 18 on the
+header are the chip selects of SPI1 there and must not be used:
+
+```bash
+BOARD_TYPE=CUSTOM
+SX1302_RESET_BCM=*-0021/2
+SX1302_POWER_EN_BCM=*-0021/0
+SX1261_RESET_BCM=*-0021/1
+```
+
+Check the result without touching any GPIO:
+
+```bash
+sudo ./examples/corecell/cups-ttn/reset_lgw.sh detect
+```
+
+The setup wizard only asks for BCM numbers. For pins on another chip, edit
+`board.conf` after setup. The reComputer R1000 also needs a different SPI device
+(`/dev/spidev1.1` on v1.1) and I2C device than the defaults; see issue #39.
+
 ## Adding a New Board
 
 ### For Your Local Setup
