@@ -94,8 +94,15 @@ For CI/CD pipelines and scripted deployments:
 | LR1302 | Elecrow | Supported |
 | SX1302 HAT | Waveshare | Supported |
 | CoreCell | Semtech Reference | Supported |
+| R1000 | Seeed reComputer R1000 v1.1 with WM1302 | Untested, feedback welcome ([#39](https://github.com/cnbhl/basicstation-rpi64/issues/39)) |
+| R1000_V10 | Seeed reComputer R1000 v1.0 with WM1302 | Untested, feedback welcome ([#39](https://github.com/cnbhl/basicstation-rpi64/issues/39)) |
 
 The setup wizard auto-configures GPIO pins for your board. Custom boards can specify pins manually.
+
+The Seeed reComputer R1000 is not a HAT: the reset and power lines of its concentrator sit on an
+I2C port expander, and it uses another SPI and I2C device. Run the setup with `--board R1000`
+(hardware v1.1) or `--board R1000_V10` (v1.0); see
+[Seeed reComputer R1000](docs/SUPPORTED_BOARDS.md#seeed-recomputer-r1000) for the details.
 
 See [docs/SUPPORTED_BOARDS.md](docs/SUPPORTED_BOARDS.md) for detailed GPIO pinouts and adding new boards.
 
@@ -125,6 +132,9 @@ Run `sudo raspi-config` → Interface Options:
 - **Serial Port**: Disable shell, enable hardware (for GPS)
 
 Reboot after changes.
+
+On a Seeed reComputer R1000 the concentrator uses other SPI and I2C devices, which the `R1000`
+board profiles select themselves. The `raspi-config` steps for SPI and I2C do not apply there.
 
 ## Docker Deployment
 
