@@ -108,7 +108,7 @@ static void stdout_read(aio_t* aio) {
             }
             n = stdout_idx - end;
             if( n > 0 )
-                memcpy(&stdout_buf[MAX_LOGHDR], &stdout_buf[end], n);
+                memmove(&stdout_buf[MAX_LOGHDR], &stdout_buf[end], n);  // ranges can overlap
             stdout_idx = MAX_LOGHDR+n;
         }
     }
@@ -208,7 +208,7 @@ static void thread_log (void) {
             writeLogData(outbuf, len);
             pthread_mutex_lock(&mxfill);
             if( len < outfill ) {
-                memcpy(&outbuf[0], &outbuf[len], outfill-len);
+                memmove(&outbuf[0], &outbuf[len], outfill-len);  // ranges can overlap
                 outfill -= len;
             } else {
                 outfill = 0;

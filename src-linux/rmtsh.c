@@ -109,7 +109,8 @@ static void up_read (aio_t* aio) {
         }
         // Compaction required?
         if( rmtsh->upfill >= UPBUFHI && rmtsh->upsink > 0 ) {
-            memcpy(&rmtsh->upbuf[0], &rmtsh->upbuf[rmtsh->upsink], rmtsh->upfill-rmtsh->upsink);
+            // The unsent rest may be longer than what was sent: the ranges can overlap
+            memmove(&rmtsh->upbuf[0], &rmtsh->upbuf[rmtsh->upsink], rmtsh->upfill-rmtsh->upsink);
             rmtsh->upfill -= rmtsh->upsink;
             rmtsh->upsink = 0;
         }
@@ -142,7 +143,7 @@ static void dn_fill (rmtsh_t* rmtsh, u1_t* data, int len) {
     if( rmtsh->dnfill + len > DNBUFSZ ) {
         // Compact
         if( rmtsh->dnsink > 0 ) {
-            memcpy(&rmtsh->dnbuf[0], &rmtsh->dnbuf[rmtsh->dnsink], rmtsh->dnfill-rmtsh->dnsink);
+            memmove(&rmtsh->dnbuf[0], &rmtsh->dnbuf[rmtsh->dnsink], rmtsh->dnfill-rmtsh->dnsink);
             rmtsh->dnfill -= rmtsh->dnsink;
             rmtsh->dnsink = 0;
         }

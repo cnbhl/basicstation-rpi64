@@ -138,6 +138,13 @@ This results in 16 parallel jobs for comprehensive coverage.
 
 Coverage data is collected from all jobs and merged into a combined report.
 
+### AddressSanitizer
+
+Four more jobs (`<category>-asan`) run the test categories on `testsim` and `testsim1302` built
+with `-fsanitize=address`. AddressSanitizer stops station on an out-of-bounds access, a use after
+free or an overlapping `memcpy`; without it such errors may pass the tests unnoticed. The reports
+are written to `asan-logs/` (uploaded with the test logs) and a job fails if there is one.
+
 ## Usage Examples
 
 ### Running Tests Locally

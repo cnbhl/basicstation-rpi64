@@ -26,6 +26,18 @@
 * fix: Log why a TLS handshake failed. Only a failed certificate verification was logged, every
   other failure ended silently and showed up as reconnect back-off only
   (from xoseperez/basicstation `b7a8449`)
+* fix: Check each element of a CUPS credential set against the length of the set and read every
+  DER length form a gateway meets (short, `0x81`, `0x82`). The hex dump in the log read up to
+  7 bytes behind the buffer when the set ended without a client key, a PKCS#8 P-256 key
+  (`30 81 87 ...`) was refused with "Lengths do not align", and a length that could not be read
+  was accepted (from xoseperez/basicstation `eb3bb2f`)
+* fix: Five places moved the unprocessed rest of a buffer to its start with `memcpy`, which is
+  undefined when the rest is longer than the part in front of it: output and input buffer of the
+  remote shell (`rmtsh.c`), the command FIFO (`cmdfifo.c`), the capture of stdout/stderr and the
+  log writer thread (`sys_log.c`). They use `memmove` now. Found with AddressSanitizer in
+  `test5-rmtsh`
+* ci: Run the regression tests on builds with AddressSanitizer as well (`testsim` and
+  `testsim1302`, jobs `<category>-asan`). A job fails on any report, whatever the tests said
 * feature: `reset_lgw.sh` can drive pins on GPIO chips other than the 40-pin header (#39).
   Carrier boards such as the Seeed reComputer R1000 wire the concentrator's reset and power
   lines to an I2C port expander, which the "header base + BCM number" scheme cannot reach
