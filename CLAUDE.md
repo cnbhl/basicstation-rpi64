@@ -614,6 +614,12 @@ Useful for multi-tenant gateways or shared infrastructure. Not needed for single
 
 The codebase uses **mbedtls 3.6.0** (default) with TLS 1.3 support.
 
+`deps/mbedtls/prep.sh` fetches the release as a shallow clone (`--depth 1 --recurse-submodules
+--shallow-submodules`): only the tagged release and its `framework` submodule, no project history
+(about 55 MB instead of 250 MB for 3.6.0). It re-clones only when `deps/mbedtls/git-repo` is
+missing or holds another version, so existing checkouts keep their full clone until
+`deps/mbedtls/git-repo` and `deps/mbedtls/platform-*` are removed.
+
 ### mbedtls 3.x Features
 
 | File | Changes |
