@@ -31,6 +31,11 @@
   7 bytes behind the buffer when the set ended without a client key, a PKCS#8 P-256 key
   (`30 81 87 ...`) was refused with "Lengths do not align", and a length that could not be read
   was accepted (from xoseperez/basicstation `eb3bb2f`)
+* fix: Five places moved the unprocessed rest of a buffer to its start with `memcpy`, which is
+  undefined when the rest is longer than the part in front of it: output and input buffer of the
+  remote shell (`rmtsh.c`), the command FIFO (`cmdfifo.c`), the capture of stdout/stderr and the
+  log writer thread (`sys_log.c`). They use `memmove` now. Found with AddressSanitizer in
+  `test5-rmtsh`
 
 ## 2.0.6-cnbhl.1.6 - 2025-02-04
 

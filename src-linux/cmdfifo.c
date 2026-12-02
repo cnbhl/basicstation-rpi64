@@ -109,7 +109,7 @@ static void fifo_read(aio_t* _aio) {
                 LOG(ERROR,"%s: %.20s%s", err, cmdline, i>20?"..":"");
             }
             fill = n -= i+1;
-            memcpy(cmdline, cmdline+i+1, n);
+            memmove(cmdline, cmdline+i+1, n);  // rest may be longer than the line: ranges can overlap
             i = 0;
         }
     }
