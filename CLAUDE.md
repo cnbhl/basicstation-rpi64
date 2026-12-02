@@ -681,6 +681,7 @@ Small fixes taken from [xoseperez/basicstation](https://github.com/xoseperez/bas
 | TX data pool | `9bf44b9` (partial) | `src/xq.c` | `txq_freeData` closed the gap behind a freed frame with `memcpy` on overlapping ranges (undefined, can corrupt pending downlinks); now `memmove` |
 | xputs bound | `0d7062c` | `src/uj.c` | `xputs(b, s, n)` read `s[n]` after copying `n` characters, so `makeFilepath` read one byte past a `char` on the stack; the count is tested first |
 | TLS handshake log | `b7a8449` (partial) | `src/net.c` | A failed TLS handshake other than a certificate verification failure ended silently; it is logged with the mbedTLS error text |
+| Credential set parsing | `eb3bb2f` | `src/sys.c` | `sys_credComplete` splits a CUPS credential set (trust, certificate, key as DER elements back to back) by the element lengths. `asn1_seqlen` now reads the short, `0x81` and `0x82` forms and refuses a length that does not fit in the rest of the set; the hex dump in the log goes through `pendByte` and no longer reads behind the buffer |
 
 Both memory errors show up with AddressSanitizer in the self-tests:
 ```bash
@@ -690,7 +691,7 @@ STATION_SELFTESTS=1 <repo>/build-corecell-debug/bin/station -p --home . --temp .
 ```
 Only a binary built with self-tests (`debug`, `test*` variants) exits after them. A `std` binary ignores `STATION_SELFTESTS` and starts normally, so never try this with the `std` build on a live gateway.
 
-Reviewed on 2026-12-02 and not taken: EU868 duty cycle per sub-band over an hour (`29c62e0`, we use MultiTech's sliding window), the master/slave fixes (`7285c4b`, `5df5f87`, `86a9fe5`), DER lengths in CUPS credential sets (`eb3bb2f`, same code here, affects PKCS#8 EC client keys only), the NetID/OUI whitelist fix (`822a738`, feature not in this fork) and the HAL patch series (`9b8b0a6`).
+Reviewed on 2026-12-02 and not taken: EU868 duty cycle per sub-band over an hour (`29c62e0`, we use MultiTech's sliding window), the master/slave fixes (`7285c4b`, `5df5f87`, `86a9fe5`), the NetID/OUI whitelist fix (`822a738`, feature not in this fork) and the HAL patch series (`9b8b0a6`).
 
 ## Versioning Convention
 
