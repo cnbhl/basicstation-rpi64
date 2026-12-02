@@ -36,6 +36,8 @@
   remote shell (`rmtsh.c`), the command FIFO (`cmdfifo.c`), the capture of stdout/stderr and the
   log writer thread (`sys_log.c`). They use `memmove` now. Found with AddressSanitizer in
   `test5-rmtsh`
+* ci: Run the regression tests on builds with AddressSanitizer as well (`testsim` and
+  `testsim1302`, jobs `<category>-asan`). A job fails on any report, whatever the tests said
 
 ## 2.0.6-cnbhl.1.6 - 2025-02-04
 

@@ -129,6 +129,80 @@ jobs:
           name: coverage-${{ matrix.test-category }}-1302-mbedtls-${{ matrix.mbedtls-version }}
           path: regr-tests/coverage/
 
+  # The regression tests on builds with AddressSanitizer (single-process variants).
+  # It stops station on an out-of-bounds access, a use after free or an overlapping
+  # memcpy. Without it such errors corrupt memory silently and the tests may still pass.
+  # Some tests run station as a daemon without stderr, so the reports are written to
+  # asan-logs/ and the job fails if there is one, whatever the tests said.
+  run-regr-tests-asan:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mbedtls-version: ['3.6.0']
+        test-category: ['core', 'tls-cups', 'updn', 'pps']
+    name: ${{ matrix.test-category }}-asan (mbedtls ${{ matrix.mbedtls-version }})
+    env:
+      MBEDTLS_VERSION: ${{ matrix.mbedtls-version }}
+      # Memory errors only. The leak check runs at the exit of every process, also of
+      # the short-lived child station forks to start a command. There it took 4.5 s
+      # instead of a few ms on a Raspberry Pi 5, and test5-runcmd failed.
+      ASAN_OPTIONS: log_path=${{ github.workspace }}/asan-logs/asan:detect_leaks=0
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+      - name: Setup environment
+        run: |
+          sudo apt-get install -y python3.11 python3-pip virtualenv psmisc git build-essential lcov curl netcat-openbsd python3-jsonschema python3-jinja2
+          virtualenv --python python3.11 --system-site-packages pyenv
+          . pyenv/bin/activate
+          pip3 install setuptools aiohttp websockets
+      # CFLAGS.<variant> is otherwise unset. The link line takes CFLAGS too, so the
+      # sanitizer runtime is linked in.
+      - name: Build testsim and testsim1302 with AddressSanitizer
+        run: |
+          mkdir -p asan-logs
+          make platform=linux variant=testsim CFLAGS.testsim='-fsanitize=address -fno-omit-frame-pointer'
+          make platform=linux variant=testsim1302 CFLAGS.testsim1302='-fsanitize=address -fno-omit-frame-pointer'
+      # A memory error stops station, and a test that waits for it would wait until
+      # the job limit of six hours. The same steps take about four minutes without
+      # the sanitizer.
+      - name: Execute Tests (testsim)
+        timeout-minutes: 20
+        run: |
+          . pyenv/bin/activate
+          export PPSTHRES=100
+          export TX_AIM_GAP='"40ms"'
+          cd regr-tests && ./run-tests-${{ matrix.test-category }} --nohw --verbose --ghactions --nobuild --variant=testsim
+      - name: Execute Tests (testsim1302)
+        timeout-minutes: 20
+        run: |
+          . pyenv/bin/activate
+          export PPSTHRES=100
+          export TX_AIM_GAP='"40ms"'
+          cd regr-tests && ./run-tests-${{ matrix.test-category }} --nohw --verbose --ghactions --nobuild --variant=testsim1302
+      - name: Check for AddressSanitizer reports
+        if: always()
+        run: |
+          if ls asan-logs/asan.* >/dev/null 2>&1; then
+            for f in asan-logs/asan.*; do
+              echo "::group::$f"
+              cat "$f"
+              echo "::endgroup::"
+            done
+            echo "::error::AddressSanitizer wrote $(ls asan-logs/asan.* | wc -l) report(s)"
+            exit 1
+          fi
+          echo "No AddressSanitizer reports."
+      - name: Archive logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.test-category }}-asan-mbedtls-${{ matrix.mbedtls-version }}
+          path: |
+            regr-tests/t.log/**/*.log
+            asan-logs/
+
   # Combine coverage reports from all test jobs
   coverage-report:
     runs-on: ubuntu-22.04

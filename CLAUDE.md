@@ -40,6 +40,40 @@ cd regr-tests
 ./run-tests-dc                # Duty cycle tests only (test9a/9b/9c)
 ```
 
+### AddressSanitizer in CI
+
+`.github/workflows/regr-tests.yml` runs the four test categories a second time on `testsim` and
+`testsim1302` built with AddressSanitizer (job `run-regr-tests-asan`, shown as `<category>-asan`):
+- Build: `CFLAGS.<variant>='-fsanitize=address -fno-omit-frame-pointer'` on the make command line
+  (`CFLAGS.<variant>` is otherwise unset in `setup.gmk` and goes to compiler and linker)
+- `ASAN_OPTIONS=log_path=<workspace>/asan-logs/asan:detect_leaks=0`: reports go to
+  `asan-logs/asan.<pid>` instead of stderr, which a daemonized station does not have. Leak
+  detection is off: the check runs at the exit of every process, also of the short-lived child
+  station forks to start a command (`sys_execCommand`), took 4.5 s there on a Pi 5 and made
+  `test5-runcmd` fail
+- The step "Check for AddressSanitizer reports" prints the reports and fails the job if there is
+  one, whatever the tests said
+- A memory error stops station, and a test waiting for it never returns (the timeout in
+  `testlib.sh` does not work), so both test steps have `timeout-minutes: 20`
+
+The same run on a development machine:
+```bash
+make platform=linux variant=testsim CFLAGS.testsim='-fsanitize=address -fno-omit-frame-pointer'
+cd regr-tests && ./run-tests-tls-cups --nohw --nobuild --variant=testsim
+```
+The `linux` platform expects x86_64; on a Raspberry Pi add `ARCH.linux=$(gcc -dumpmachine)` to the
+make command. The tests need `lcov` and the Python packages `aiohttp` and `websockets`.
+`test7-respawn` fails on a machine where another station runs (it looks at every process named
+`station`), so it cannot be checked on a live gateway. `test8-web` needs `nc`.
+
+Found by this job when it was added (2026-12-02) and fixed with it:
+- `sys_credComplete` read behind the credential buffer (`test4-cups`), see the xoseperez table below
+- `up_read` in `src-linux/rmtsh.c` compacted the remote shell's output buffer with `memcpy` on
+  overlapping ranges (`test5-rmtsh`). The same pattern, moving the unprocessed rest of a buffer
+  to its start, was in `dn_fill` (`rmtsh.c`), `fifo_read` (`cmdfifo.c`) and twice in `sys_log.c`
+  (stdout capture, log writer thread); all five use `memmove` now. When code moves data within
+  one buffer, use `memmove`
+
 ## Fork-Specific Development
 
 The main development work in this fork is in:
@@ -683,7 +717,7 @@ Small fixes taken from [xoseperez/basicstation](https://github.com/xoseperez/bas
 | TLS handshake log | `b7a8449` (partial) | `src/net.c` | A failed TLS handshake other than a certificate verification failure ended silently; it is logged with the mbedTLS error text |
 | Credential set parsing | `eb3bb2f` | `src/sys.c` | `sys_credComplete` splits a CUPS credential set (trust, certificate, key as DER elements back to back) by the element lengths. `asn1_seqlen` now reads the short, `0x81` and `0x82` forms and refuses a length that does not fit in the rest of the set; the hex dump in the log goes through `pendByte` and no longer reads behind the buffer |
 
-Both memory errors show up with AddressSanitizer in the self-tests:
+The first two show up with AddressSanitizer in the self-tests (the read behind the credential buffer in `test4-cups`, found by the CI job described under "Running Tests"):
 ```bash
 make platform=corecell variant=debug CFLAGS.debug='-fsanitize=address -fno-omit-frame-pointer'
 # in an empty directory holding regr-tests/test1-selftests/station.conf and tc.uri:
