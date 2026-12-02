@@ -18,6 +18,14 @@
   - Model fallback recognises the Compute Module 5 (base 571)
   - New `reset_lgw.sh detect` prints the pin mapping without touching any GPIO
   - Unit tests for the detection with fake sysfs/debugfs layouts
+* fix: `txq_freeData` closed the gap behind a freed TX frame with `memcpy` on overlapping ranges,
+  which is undefined and can corrupt the downlinks still waiting in the queue. It uses `memmove`
+  now (from xoseperez/basicstation `9bf44b9`)
+* fix: `xputs` read one character past the `n` it was asked to copy, so every file path the
+  station builds read one byte past a variable on the stack (from xoseperez/basicstation `0d7062c`)
+* fix: Log why a TLS handshake failed. Only a failed certificate verification was logged, every
+  other failure ended silently and showed up as reconnect back-off only
+  (from xoseperez/basicstation `b7a8449`)
 
 ## 2.0.6-cnbhl.1.6 - 2025-02-04
 
