@@ -42,13 +42,13 @@ fi
 if [[ ! -d git-repo ]] || [[ "$(cd git-repo && git describe --tags 2>/dev/null || echo '')" != *"${MBEDTLS_VERSION}"* ]]; then
     rm -rf git-repo platform-*
     echo "Cloning mbedtls ${MBEDTLS_VERSION} (branch: ${MBEDTLS_BRANCH})..."
-    # mbedtls 3.x requires submodules (framework) - shallow clone doesn't work well with submodules
-    if [[ "${MBEDTLS_VERSION}" == 3.* ]]; then
-        git clone -b "${MBEDTLS_BRANCH}" --single-branch https://github.com/Mbed-TLS/mbedtls.git git-repo
-        (cd git-repo && git submodule update --init --recursive)
-    else
-        git clone -b "${MBEDTLS_BRANCH}" --single-branch --depth 1 https://github.com/Mbed-TLS/mbedtls.git git-repo
-    fi
+    # Only the release itself is needed, not the history of the project: a full
+    # clone of mbedtls 3.6.0 takes about 250 MB, a shallow one about 55 MB.
+    # mbedtls 3.x keeps part of its sources in a submodule (framework), which is
+    # fetched shallow as well. Without submodules the two options do nothing.
+    git clone -b "${MBEDTLS_BRANCH}" --single-branch --depth 1 \
+        --recurse-submodules --shallow-submodules \
+        https://github.com/Mbed-TLS/mbedtls.git git-repo
 fi
 
 if [[ -z "$platform" ]] || [[ -z "$variant" ]]; then

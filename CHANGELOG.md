@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* deps: Fetch mbedtls as a shallow clone (`--depth 1`, the `framework` submodule shallow as well).
+  The build needs the tagged release only, not the history of the project
+  - Download of mbedtls 3.6.0: about 55 MB instead of 250 MB; `deps/mbedtls` after a build:
+    about 115 MB instead of 495 MB. The sources and the built libraries are the same
+  - Existing checkouts keep their full clone. To shrink them, run
+    `rm -rf deps/mbedtls/git-repo deps/mbedtls/platform-*` and build again
 * fix: Detect the GPIO base by the header controller's label (`pinctrl-rp1`, `pinctrl-bcm2711`,
   `pinctrl-bcm2835`) instead of `gpiochip0` or the first chip whose label contains "gpio".
   On a Pi 5 with kernel 6.12.115 the RP1 controller moved to gpiochip15 and the first chip is
