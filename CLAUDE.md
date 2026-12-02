@@ -658,6 +658,12 @@ Useful for multi-tenant gateways or shared infrastructure. Not needed for single
 
 The codebase uses **mbedtls 3.6.0** (default) with TLS 1.3 support.
 
+`deps/mbedtls/prep.sh` fetches the release as a shallow clone (`--depth 1 --recurse-submodules
+--shallow-submodules`): only the tagged release and its `framework` submodule, no project history
+(about 55 MB instead of 250 MB for 3.6.0). It re-clones only when `deps/mbedtls/git-repo` is
+missing or holds another version, so existing checkouts keep their full clone until
+`deps/mbedtls/git-repo` and `deps/mbedtls/platform-*` are removed.
+
 ### mbedtls 3.x Features
 
 | File | Changes |
@@ -709,6 +715,26 @@ See [docs/MULTITECH_CHERRY_PICKS.md](docs/MULTITECH_CHERRY_PICKS.md) for detaile
 - Fine timestamp support
 - Timesync exit on stuck concentrator
 - AS923-2/3/4 region support
+
+## Cherry-Picked Fixes from xoseperez Fork
+
+Small fixes taken from [xoseperez/basicstation](https://github.com/xoseperez/basicstation) (BSD-3-Clause license, same as upstream Semtech). Only the source change was taken: the regression tests and the CI job of the original commits build on that fork's test harness.
+
+| Fix | xoseperez Commit | File | Description |
+|-----|------------------|------|-------------|
+| TX data pool | `9bf44b9` (partial) | `src/xq.c` | `txq_freeData` closed the gap behind a freed frame with `memcpy` on overlapping ranges (undefined, can corrupt pending downlinks); now `memmove` |
+| xputs bound | `0d7062c` | `src/uj.c` | `xputs(b, s, n)` read `s[n]` after copying `n` characters, so `makeFilepath` read one byte past a `char` on the stack; the count is tested first |
+| TLS handshake log | `b7a8449` (partial) | `src/net.c` | A failed TLS handshake other than a certificate verification failure ended silently; it is logged with the mbedTLS error text |
+
+Both memory errors show up with AddressSanitizer in the self-tests:
+```bash
+make platform=corecell variant=debug CFLAGS.debug='-fsanitize=address -fno-omit-frame-pointer'
+# in an empty directory holding regr-tests/test1-selftests/station.conf and tc.uri:
+STATION_SELFTESTS=1 <repo>/build-corecell-debug/bin/station -p --home . --temp .
+```
+Only a binary built with self-tests (`debug`, `test*` variants) exits after them. A `std` binary ignores `STATION_SELFTESTS` and starts normally, so never try this with the `std` build on a live gateway.
+
+Reviewed on 2026-12-02 and not taken: EU868 duty cycle per sub-band over an hour (`29c62e0`, we use MultiTech's sliding window), the master/slave fixes (`7285c4b`, `5df5f87`, `86a9fe5`), DER lengths in CUPS credential sets (`eb3bb2f`, same code here, affects PKCS#8 EC client keys only), the NetID/OUI whitelist fix (`822a738`, feature not in this fork) and the HAL patch series (`9b8b0a6`).
 
 ## Versioning Convention
 

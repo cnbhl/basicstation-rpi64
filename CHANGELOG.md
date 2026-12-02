@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* deps: Fetch mbedtls as a shallow clone (`--depth 1`, the `framework` submodule shallow as well).
+  The build needs the tagged release only, not the history of the project
+  - Download of mbedtls 3.6.0: about 55 MB instead of 250 MB; `deps/mbedtls` after a build:
+    about 115 MB instead of 495 MB. The sources and the built libraries are the same
+  - Existing checkouts keep their full clone. To shrink them, run
+    `rm -rf deps/mbedtls/git-repo deps/mbedtls/platform-*` and build again
 * fix: Detect the GPIO base by the header controller's label (`pinctrl-rp1`, `pinctrl-bcm2711`,
   `pinctrl-bcm2835`) instead of `gpiochip0` or the first chip whose label contains "gpio".
   On a Pi 5 with kernel 6.12.115 the RP1 controller moved to gpiochip15 and the first chip is
@@ -12,6 +18,14 @@
   - Model fallback recognises the Compute Module 5 (base 571)
   - New `reset_lgw.sh detect` prints the pin mapping without touching any GPIO
   - Unit tests for the detection with fake sysfs/debugfs layouts
+* fix: `txq_freeData` closed the gap behind a freed TX frame with `memcpy` on overlapping ranges,
+  which is undefined and can corrupt the downlinks still waiting in the queue. It uses `memmove`
+  now (from xoseperez/basicstation `9bf44b9`)
+* fix: `xputs` read one character past the `n` it was asked to copy, so every file path the
+  station builds read one byte past a variable on the stack (from xoseperez/basicstation `0d7062c`)
+* fix: Log why a TLS handshake failed. Only a failed certificate verification was logged, every
+  other failure ended silently and showed up as reconnect back-off only
+  (from xoseperez/basicstation `b7a8449`)
 * feature: `reset_lgw.sh` can drive pins on GPIO chips other than the 40-pin header (#39).
   Carrier boards such as the Seeed reComputer R1000 wire the concentrator's reset and power
   lines to an I2C port expander, which the "header base + BCM number" scheme cannot reach
